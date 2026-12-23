@@ -5,7 +5,9 @@
   "description": "Deploy and smoke-test FOSAY contracts. See ../docs/DEPLOYMENT.md.",
   "scripts": {
     "deploy": "node deploy.mjs",
-    "smoke": "node smoke-testnet.mjs"
+    "smoke": "node smoke-testnet.mjs",
+    "check": "node check-deployment.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "16.4.1",

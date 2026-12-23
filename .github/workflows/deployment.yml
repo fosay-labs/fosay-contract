@@ -1,0 +1,61 @@
+name: Deployment check
+
+# Confirms that the contracts in deployments/testnet.json are still live on testnet, still
+# run the recorded wasm, and have TTL left (instance and code), along with the canonical OZ
+# verifiers and account code FOSAY depends on. Read-only by default: no keys, nothing is
+# submitted. A manual run with "fix" ticked restores archived entries and extends short TTLs
+# (RestoreFootprint / ExtendFootprintTTL only, paid by a Friendbot-funded throwaway key).
+# Runs daily, after network protocol upgrades show up, and when the record or script change.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      fix:
+        description: Restore archived entries and extend TTLs under 30 days to 60 days (testnet)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'deployments/**'
+      - 'scripts/check-deployment*.mjs'
+      - 'scripts/package*.json'
+      - '.github/workflows/deployment.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deployments/**'
+      - 'scripts/check-deployment*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: testnet deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - run: npm ci
+      - name: Unit tests (offline)
+        run: node --test
+      - name: Restore and extend (manual runs with fix ticked)
+        if: github.event_name == 'workflow_dispatch' && inputs.fix
+        run: node check-deployment.mjs --fix
+      - name: Check testnet
+        if: "!(github.event_name == 'workflow_dispatch' && inputs.fix)"
+        run: node check-deployment.mjs

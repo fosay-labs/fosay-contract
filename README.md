@@ -78,6 +78,8 @@ without it. The integration tests deploy the canonical OZ account and verifier f
 and sign every call with real Ed25519 keys.
 
 Deploy your own copy: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (`scripts/deploy.mjs` is idempotent).
+Check that the testnet deployment is still live and unchanged: `cd scripts && node check-deployment.mjs`
+(also run daily by the [Deployment check](.github/workflows/deployment.yml) workflow).
 
 ## Repository layout
 
