@@ -46,6 +46,13 @@ Two contracts. Neither holds funds. Neither has an admin key or an upgrade entry
 | `<agent>:pay` | `CallContract(USDC_SAC)` | `External(ed25519_verifier, agent_pubkey)` | `fosay-mandate-policy` only | Agent pays within the mandate (x402, MPP charge, direct transfer). `valid_until` = mandate expiry. |
 | `<agent>:ask` | `CallContract(fosay-approvals)` | same agent signer | none (OZ then requires all signers to authenticate) | Agent can open, cancel, or execute requests. Execute still needs the nested transfer to pass `:pay`. |
 
+**More than one asset:** nothing in either contract is tied to USDC. To give the agent a
+budget in another asset (XLM, EURC, …), the owner adds one more `<agent>:pay` rule,
+`CallContract(<that asset's contract>)`, with its own `fosay-mandate-policy` mandate. Each
+mandate keeps its own budget, cap, period and pause flag, and a rule can only pay its own
+asset. `fosay-approvals` takes the token per request. Tests:
+`mandate-policy::multi_asset::*`.
+
 Rule names are at most 20 bytes (`MAX_NAME_SIZE = 20`), e.g. `agt1:pay`, `agt1:ask`.
 In every authorization the client supplies one rule id per auth context
 (`AuthPayload.context_rule_ids`), in auth-context order.
