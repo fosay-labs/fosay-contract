@@ -32,4 +32,6 @@ pub enum MandateError {
     BudgetExceeded = 4109,
     /// Arithmetic overflow.
     MathOverflow = 4110,
+    /// The transfer would exceed this recipient's own rolling budget.
+    RecipientLimitExceeded = 4111,
 }
