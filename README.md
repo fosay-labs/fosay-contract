@@ -48,6 +48,9 @@ agent wants 30 USDC ─▶ approvals.propose ─▶ owner's phone ─▶ passkey
 | [`fosay-mandate-policy`](contracts/mandate-policy) | [`CABMDEJE…WWQ5`](https://stellar.expert/explorer/testnet/contract/CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5) | `install`, `enforce`, `uninstall` (called by the account), `set_paused`, `update_mandate`, `extend_ttl`, `get_mandate`, `remaining_budget`. Next release, not yet on testnet: `set_recipient_limits`, `remaining_for` |
 | [`fosay-approvals`](contracts/approvals) | [`CAZDF7XQ…XJCIU`](https://stellar.expert/explorer/testnet/contract/CAZDF7XQSKLZK5JG4FPCG6ZSGK3C4ZGNBKHU3VYDPQSZWLX2HPRXJCIU) | `__constructor` (fixed config, set once), `propose`, `execute`, `cancel`, `expire`, `get_intent`, `pending_count` |
 
+Budgets in more than one asset need no extra contract: the owner adds one more `:pay` rule
+per asset (for example EURC next to USDC), each with its own mandate. See SPEC §2.
+
 Rules the code doesn't bend (full list: SPEC §2, mapped to tests in [`SECURITY.md`](SECURITY.md#threat-model)):
 
 - The agent's key can't change rules, unpause itself or edit its mandate (**I1**).

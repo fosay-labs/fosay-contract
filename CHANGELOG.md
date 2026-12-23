@@ -7,6 +7,9 @@ contract version is a new deployment with new IDs.
 ## [Unreleased]
 
 ### Added
+- Tests and docs for budgets in more than one asset: one agent with a `:pay` rule per
+  token, each with its own mandate (budget, cap, period, pause), and no rule able to pay
+  another rule's asset. No contract change was needed (SPEC §2).
 - Per-recipient budgets (`fosay-mandate-policy`). The owner calls `set_recipient_limits`
   to give up to 5 recipients their own rolling budget inside the mandate budget. A payment
   over a recipient's budget fails with `RecipientLimitExceeded` (4111), so the agent asks
