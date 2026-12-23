@@ -10,6 +10,7 @@ import {
   FAIL_BELOW_LEDGERS,
   WARN_BELOW_LEDGERS,
   evaluate,
+  fixPlan,
   instanceWasmHash,
   markdown,
   targetsOf,
@@ -79,6 +80,16 @@ test('a missing (archived) entry fails', () => {
   assert.match(r.detail, /not found/);
 });
 
+test('an entry returned without a live-until ledger (archived) fails as archived', () => {
+  const targets = targetsOf(record);
+  const found = healthy(targets);
+  const t = targets[1];
+  found.set(t.key.toXDR('base64'), { val: null });
+  const r = evaluate(targets, found, LATEST)[1];
+  assert.equal(r.status, 'fail');
+  assert.equal(r.archived, true);
+});
+
 test('an instance running other wasm than recorded fails', () => {
   const targets = targetsOf(record);
   const found = healthy(targets);
@@ -107,4 +118,24 @@ test('markdown report has one row per entry', () => {
     results: evaluate(targets, healthy(targets), LATEST),
   });
   assert.equal(md.split('\n').filter((l) => l.startsWith('| ✅')).length, targets.length);
+});
+
+test('fixPlan restores archived entries, then extends them and any short TTL', () => {
+  const targets = targetsOf(record);
+  const found = healthy(targets);
+  found.set(targets[0].key.toXDR('base64'), { val: null }); // archived
+  const short = targets[4];
+  found.set(short.key.toXDR('base64'), { val: instanceData(short.id, '11'.repeat(32)), liveUntilLedgerSeq: LATEST + DAY_LEDGERS });
+  const { restore, extend } = fixPlan(targets, evaluate(targets, found, LATEST));
+  assert.deepEqual(restore.map((k) => k.toXDR('base64')), [targets[0].key.toXDR('base64')]);
+  assert.deepEqual(extend.map((k) => k.toXDR('base64')), [targets[0], short].map((t) => t.key.toXDR('base64')));
+});
+
+test('fixPlan leaves a healthy deployment and a wrong-wasm instance alone', () => {
+  const targets = targetsOf(record);
+  const found = healthy(targets);
+  const t = targets[2];
+  found.set(t.key.toXDR('base64'), { val: instanceData(t.id, 'ab'.repeat(32)), liveUntilLedgerSeq: LATEST + 90 * DAY_LEDGERS });
+  const { restore, extend } = fixPlan(targets, evaluate(targets, found, LATEST));
+  assert.equal(restore.length + extend.length, 0);
 });

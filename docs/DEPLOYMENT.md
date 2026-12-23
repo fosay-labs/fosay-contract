@@ -65,8 +65,14 @@ warning (the `fosay-app` keeper renews entries it sees under 30 days); under 7 d
 missing entry, or a different wasm hash fails the check. `--json` prints the report as
 JSON; `STELLAR_RPC_URL` overrides the RPC.
 
+`--fix` (testnet only) restores archived entries with `RestoreFootprint` and extends any
+entry under 30 days to 60 days with `ExtendFootprintTTL`, then checks again. Those two
+operations change no contract state and anyone may send them; the fee payer is
+`STELLAR_KEEPER_SECRET` if set, otherwise a throwaway key funded by Friendbot.
+
 The `Deployment check` workflow runs it daily, on demand, and when the record or script
-changes, and writes the table to the run summary. `node --test` runs its offline unit tests.
+changes, and writes the table to the run summary. Run it by hand with **fix** ticked to repair
+the deployment. `node --test` runs its offline unit tests.
 
 ## Smoke test
 
