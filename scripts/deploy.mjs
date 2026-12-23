@@ -4,7 +4,9 @@
 //   cd scripts && npm install && node deploy.mjs
 //
 // Env: STELLAR_NETWORK (testnet), STELLAR_RPC_URL, STELLAR_DEPLOYER_SECRET (optional on
-// testnet: a key is created in scripts/.secrets/deployer and funded by Friendbot).
+// testnet: a key is created in scripts/.secrets/deployer and funded by Friendbot),
+// FOSAY_DEPLOY_ONLY (optional, comma-separated keys such as `mandatePolicy`: deploy only
+// those and keep the other contracts as recorded in deployments/<network>.json).
 // Idempotent: the salt is derived from the wasm hash, so re-running with the same build
 // reuses the existing contracts. Writes deployments/<network>.json.
 import fs from 'node:fs';
@@ -48,6 +50,14 @@ async function exists(fn) {
   }
 }
 
+const only = (process.env.FOSAY_DEPLOY_ONLY ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+for (const k of only) {
+  if (!CONTRACTS.some((c) => c.key === k)) throw new Error(`FOSAY_DEPLOY_ONLY: unknown contract ${k}`);
+}
+
 const net = network();
 const deployer = loadKey('deployer', 'STELLAR_DEPLOYER_SECRET');
 const commit = execSync('git rev-parse --short HEAD', { cwd: REPO }).toString().trim();
@@ -72,7 +82,16 @@ const out = {
   },
 };
 
+const prev = path.join(REPO, `deployments/${net.name}.json`);
+const old = fs.existsSync(prev) ? JSON.parse(fs.readFileSync(prev, 'utf8')) : null;
+
 for (const c of CONTRACTS) {
+  if (only.length && !only.includes(c.key)) {
+    if (!old?.contracts?.[c.key]) throw new Error(`${c.key} is not recorded, so it can't be kept`);
+    out.contracts[c.key] = old.contracts[c.key];
+    console.log(`\n${c.crate}: kept as recorded, ${old.contracts[c.key].id}`);
+    continue;
+  }
   const file = path.join(WASM_DIR, c.file);
   if (!fs.existsSync(file)) throw new Error(`${file} missing: run \`stellar contract build\` first`);
   const wasm = fs.readFileSync(file);
@@ -122,9 +141,7 @@ try {
 if (!notInstalled) throw new Error('get_mandate on an empty account did not return NotInstalled (4100)');
 console.log('\nsanity: approvals.pending_count = 0, mandate_policy.get_mandate → NotInstalled (4100) ✓');
 
-const prev = path.join(REPO, `deployments/${net.name}.json`);
-if (fs.existsSync(prev)) {
-  const old = JSON.parse(fs.readFileSync(prev, 'utf8'));
+if (old) {
   for (const k of Object.keys(out.contracts)) {
     if (old.contracts?.[k]?.id === out.contracts[k].id) {
       out.contracts[k].uploadTx ??= old.contracts[k].uploadTx;

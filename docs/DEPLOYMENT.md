@@ -1,10 +1,10 @@
 # FOSAY — Deployment
 
-## Current testnet deployment (2026-11-09)
+## Current testnet deployment (2026-12-23)
 
 | Contract | ID | WASM hash | Source |
 |---|---|---|---|
-| `fosay-mandate-policy` | `CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5` | `46336ed2e9d1f05b82b7331309fd5c6123727f70d20120a14e5898a1ba39cd70` | `d0bb63f` |
+| `fosay-mandate-policy` | `CB7D533QIWR2NEJ4OPZWDK4ZDNT5EI5EZ2MYCZVW2Y3ZA4PSBWCBOWTR` | `7b57f4d5dd4a3ee3b1819bb5902049d4fcce2572475bf9405d05f919bed6da91` | `41ef4fe` (adds per-recipient budgets) |
 | `fosay-approvals` | `CAZDF7XQSKLZK5JG4FPCG6ZSGK3C4ZGNBKHU3VYDPQSZWLX2HPRXJCIU` | `867499c4eece48777833fc28d58e63c5f904dbc7c1d73c1a043c72cc24f44fe2` | `fb82561` (unchanged since) |
 
 `fosay-approvals` was deployed with `max_pending_per_account = 20`, `max_ttl_ledgers = 120,960` (~7 days).
@@ -19,8 +19,15 @@ Canonical contracts FOSAY relies on (not deployed by FOSAY):
 | WebAuthn verifier | `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
 | Ed25519 verifier | `CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4` |
 
-An earlier mandate-policy build (`CCQ4VOFX…MEBP`, WASM `fdee27e5…`) was deployed first. It
-is superseded; don't use it (see "What Phase 8 changed" below).
+Earlier mandate-policy builds are superseded: `CABMDEJE…WWQ5` (WASM `46336ed2…`, 2026-11-09,
+no per-recipient budgets) and `CCQ4VOFX…MEBP` (WASM `fdee27e5…`, see "What Phase 8 changed"
+below). Mandates already installed on `CABMDEJE…WWQ5` keep working there, but new agents
+use the current build.
+
+The 2026-12-23 deployment ran in the **Deploy to testnet** workflow
+([`deploy-testnet.yml`](../.github/workflows/deploy-testnet.yml)): it redeployed only the
+mandate policy (`FOSAY_DEPLOY_ONLY=mandatePolicy`), kept `fosay-approvals` as recorded,
+and extended the new entries to 60 days.
 
 ## Deploy
 
