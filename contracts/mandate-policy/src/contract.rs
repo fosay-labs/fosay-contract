@@ -12,7 +12,7 @@ use crate::{
     budget,
     errors::MandateError,
     events, storage,
-    types::{MandateData, MandateParams},
+    types::{MandateData, MandateParams, RecipientLimit, NO_EXPIRY},
     validation,
 };
 
@@ -28,14 +28,16 @@ impl Policy for MandatePolicy {
     /// Enforces the mandate for one authorized call (SPEC §4 `enforce`).
     ///
     /// Auth: `smart_account` (the account calls this from `__check_auth`).
-    /// Checks, in order: installed, not paused, all rule signers authenticated (I3),
-    /// call is a positive `transfer` of the mandate's token, per-tx cap, recipient
-    /// allowlist, rolling budget. Records the spend.
+    /// Checks, in order: installed, not paused, not expired, all rule signers
+    /// authenticated (I3), call is a positive `transfer` of the mandate's token, per-tx
+    /// cap, recipient allowlist, the recipient's own rolling budget (if it has one), the
+    /// mandate's rolling budget. Records the spend.
     ///
     /// Emits **no events** (I7) and does **not** extend TTL (SPIKES S4).
     ///
-    /// Errors: `NotInstalled`, `Paused`, `SignerMissing`, `NotAllowed`,
-    /// `PerTxLimitExceeded`, `RecipientNotAllowed`, `BudgetExceeded`, `MathOverflow`.
+    /// Errors: `NotInstalled`, `Paused`, `MandateExpired`, `SignerMissing`, `NotAllowed`,
+    /// `PerTxLimitExceeded`, `RecipientNotAllowed`, `RecipientLimitExceeded`,
+    /// `BudgetExceeded`, `MathOverflow`.
     fn enforce(
         e: &Env,
         context: Context,
@@ -48,6 +50,9 @@ impl Policy for MandatePolicy {
         if data.paused {
             panic_with_error!(e, MandateError::Paused)
         }
+        if is_expired(e, &data) {
+            panic_with_error!(e, MandateError::MandateExpired)
+        }
         validation::require_all_signers(e, &context_rule, &authenticated_signers);
         let transfer = validation::decode_transfer(e, &context, &data.token);
         if transfer.amount > data.max_per_tx {
@@ -57,6 +62,26 @@ impl Policy for MandatePolicy {
             panic_with_error!(e, MandateError::RecipientNotAllowed)
         }
         let idx = budget::current_index(e.ledger().sequence(), data.period_ledgers);
+        if let Some(pos) = data
+            .recipient_limits
+            .iter()
+            .position(|l| l.to == transfer.to)
+        {
+            let pos = pos as u32;
+            let mut limit = data
+                .recipient_limits
+                .get(pos)
+                .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
+            let after = budget::spent(&limit.buckets, idx)
+                .and_then(|s| s.checked_add(transfer.amount))
+                .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
+            if after > limit.budget {
+                panic_with_error!(e, MandateError::RecipientLimitExceeded)
+            }
+            limit.buckets = budget::record(&limit.buckets, idx, transfer.amount)
+                .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
+            data.recipient_limits.set(pos, limit);
+        }
         let after = budget::spent(&data.buckets, idx)
             .and_then(|s| s.checked_add(transfer.amount))
             .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
@@ -100,6 +125,8 @@ impl Policy for MandatePolicy {
             mandate_hash: install_params.mandate_hash,
             paused: false,
             buckets: budget::empty_ring(e),
+            valid_until_ledger: NO_EXPIRY,
+            recipient_limits: Vec::new(e),
         };
         storage::save_and_extend(e, &smart_account, context_rule.id, &data);
         events::emit_installed(e, &smart_account, context_rule.id, &data);
@@ -133,8 +160,9 @@ impl MandatePolicy {
 
     /// Changes budget, per-tx cap, allowlist and mandate hash (SPEC §4 `update_mandate`).
     ///
-    /// Keeps `token`, `period_ledgers`, `paused` and the spend already recorded in the
-    /// current window.
+    /// Keeps `token`, `period_ledgers`, `paused`, the expiry, the recipient limits and
+    /// the spend already recorded in the current window. The new budget and allowlist
+    /// must still fit the recipient limits (change those first with `set_limits`).
     /// Auth: `smart_account`. Errors: `NotInstalled`, `InvalidParams`.
     /// Events: `MandateUpdated`.
     pub fn update_mandate(
@@ -149,12 +177,48 @@ impl MandatePolicy {
         smart_account.require_auth();
         let mut data = storage::load_or_panic(e, &smart_account, context_rule_id);
         validation::validate_limits(e, budget, max_per_tx, &recipients);
+        validation::validate_recipient_limits(
+            e,
+            &validation::limits_of(e, &data.recipient_limits),
+            budget,
+            &recipients,
+        );
         data.budget = budget;
         data.max_per_tx = max_per_tx;
         data.recipients = recipients;
         data.mandate_hash = mandate_hash;
         storage::save_and_extend(e, &smart_account, context_rule_id, &data);
         events::emit_updated(e, &smart_account, context_rule_id, &data);
+    }
+
+    /// Sets the mandate's expiry and per-recipient budgets (SPEC §4 `set_limits`).
+    ///
+    /// `valid_until_ledger` is the last ledger on which the agent may pay; 0 removes the
+    /// expiry. After it, `enforce` fails with `MandateExpired` and the agent can only ask
+    /// for approval. Each `RecipientLimit` gives one recipient its own rolling budget over
+    /// the mandate's period, on top of the mandate budget; the full list replaces the
+    /// current one, and spend already recorded for a recipient that stays is kept.
+    /// `mandate_hash` is the hash of the mandate document that now includes these limits.
+    ///
+    /// Auth: `smart_account` (the owner rule, as for `update_mandate`).
+    /// Errors: `NotInstalled`, `InvalidParams`. Events: `MandateLimitsSet`.
+    pub fn set_limits(
+        e: &Env,
+        smart_account: Address,
+        context_rule_id: u32,
+        valid_until_ledger: u32,
+        recipient_limits: Vec<RecipientLimit>,
+        mandate_hash: BytesN<32>,
+    ) {
+        smart_account.require_auth();
+        let mut data = storage::load_or_panic(e, &smart_account, context_rule_id);
+        validation::validate_expiry(e, valid_until_ledger);
+        validation::validate_recipient_limits(e, &recipient_limits, data.budget, &data.recipients);
+        data.valid_until_ledger = valid_until_ledger;
+        data.recipient_limits = budget::merge_limits(e, &data.recipient_limits, &recipient_limits);
+        data.mandate_hash = mandate_hash;
+        storage::save_and_extend(e, &smart_account, context_rule_id, &data);
+        events::emit_limits_set(e, &smart_account, context_rule_id, &data, recipient_limits);
     }
 
     /// Extends the TTL of a mandate entry (SPEC §4 `extend_ttl`). No auth: anyone (the
@@ -172,17 +236,52 @@ impl MandatePolicy {
         storage::load_or_panic(e, &smart_account, context_rule_id)
     }
 
-    /// Budget left in the current rolling window, or 0 while paused
+    /// Budget left in the current rolling window, or 0 while paused or expired
     /// (SPEC §4 `remaining_budget`). The agent calls this to choose between paying and
     /// proposing an approval request. Errors: `NotInstalled`, `MathOverflow`.
     pub fn remaining_budget(e: &Env, smart_account: Address, context_rule_id: u32) -> i128 {
         let data = storage::load_or_panic(e, &smart_account, context_rule_id);
-        if data.paused {
+        if data.paused || is_expired(e, &data) {
             return 0;
         }
         let idx = budget::current_index(e.ledger().sequence(), data.period_ledgers);
-        let spent = budget::spent(&data.buckets, idx)
-            .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
-        data.budget.saturating_sub(spent).max(0)
+        left(e, &data.buckets, idx, data.budget)
     }
+
+    /// What the agent can still pay `to` right now (SPEC §4 `remaining_for`): the
+    /// mandate's remaining budget, capped by `to`'s own remaining budget if it has one;
+    /// 0 while paused, expired, or if `to` is not on a non-empty allowlist. It does not
+    /// apply `max_per_tx`. Errors: `NotInstalled`, `MathOverflow`.
+    pub fn remaining_for(
+        e: &Env,
+        smart_account: Address,
+        context_rule_id: u32,
+        to: Address,
+    ) -> i128 {
+        let data = storage::load_or_panic(e, &smart_account, context_rule_id);
+        if data.paused
+            || is_expired(e, &data)
+            || (!data.recipients.is_empty() && !data.recipients.contains(&to))
+        {
+            return 0;
+        }
+        let idx = budget::current_index(e.ledger().sequence(), data.period_ledgers);
+        let overall = left(e, &data.buckets, idx, data.budget);
+        match data.recipient_limits.iter().find(|l| l.to == to) {
+            Some(l) => overall.min(left(e, &l.buckets, idx, l.budget)),
+            None => overall,
+        }
+    }
+}
+
+/// Whether the mandate's expiry ledger has passed.
+fn is_expired(e: &Env, data: &MandateData) -> bool {
+    data.valid_until_ledger != NO_EXPIRY && e.ledger().sequence() > data.valid_until_ledger
+}
+
+/// `budget` minus what the ring recorded in the live window ending at `idx`, at least 0.
+fn left(e: &Env, ring: &Vec<crate::types::Bucket>, idx: u32, budget: i128) -> i128 {
+    let spent = budget::spent(ring, idx)
+        .unwrap_or_else(|| panic_with_error!(e, MandateError::MathOverflow));
+    budget.saturating_sub(spent).max(0)
 }

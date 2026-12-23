@@ -20,7 +20,7 @@
 
 use soroban_sdk::{Env, Vec};
 
-use crate::types::{Bucket, BUCKETS};
+use crate::types::{Bucket, RecipientLimit, RecipientSpend, BUCKETS};
 
 /// Number of ring slots: the current bucket plus the previous `BUCKETS`.
 pub const SLOTS: u32 = BUCKETS + 1;
@@ -81,4 +81,27 @@ pub fn record(ring: &Vec<Bucket>, idx: u32, amount: i128) -> Option<Vec<Bucket>>
         },
     );
     Some(out)
+}
+
+/// Builds the stored recipient limits from new `limits`, keeping the spend already
+/// recorded for recipients that stay, so changing a limit never resets its window.
+pub fn merge_limits(
+    e: &Env,
+    current: &Vec<RecipientSpend>,
+    limits: &Vec<RecipientLimit>,
+) -> Vec<RecipientSpend> {
+    let mut out = Vec::new(e);
+    for l in limits.iter() {
+        let buckets = current
+            .iter()
+            .find(|c| c.to == l.to)
+            .map(|c| c.buckets)
+            .unwrap_or_else(|| empty_ring(e));
+        out.push_back(RecipientSpend {
+            to: l.to,
+            budget: l.budget,
+            buckets,
+        });
+    }
+    out
 }

@@ -112,6 +112,8 @@ pub const BUCKETS: u32 = 8;                 // budget-window granularity
 pub const MAX_RECIPIENTS: u32 = 20;
 pub const MIN_PERIOD_LEDGERS: u32 = BUCKETS; // at least one ledger per bucket
 pub const MAX_PERIOD_LEDGERS: u32 = 535_680; // 31 days
+pub const MAX_RECIPIENT_LIMITS: u32 = 5;      // recipients with their own budget
+pub const NO_EXPIRY: u32 = 0;                 // valid_until_ledger value for "no expiry"
 pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
 pub const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - DAY_IN_LEDGERS;
@@ -133,6 +135,12 @@ pub struct MandateParams {
 pub struct Bucket { pub index: u32, pub amount: i128 }
 
 #[contracttype]
+pub struct RecipientLimit { pub to: Address, pub budget: i128 }   // set_limits input
+
+#[contracttype]
+pub struct RecipientSpend { pub to: Address, pub budget: i128, pub buckets: Vec<Bucket> }
+
+#[contracttype]
 pub struct MandateData {
     pub token: Address,            // the rule's CallContract address, fixed at install
     pub budget: i128,
@@ -142,6 +150,8 @@ pub struct MandateData {
     pub mandate_hash: BytesN<32>,
     pub paused: bool,
     pub buckets: Vec<Bucket>,      // ring of exactly BUCKETS + 1 slots, created at install
+    pub valid_until_ledger: u32,   // last ledger the agent may pay on; NO_EXPIRY (0) at install
+    pub recipient_limits: Vec<RecipientSpend>, // at most MAX_RECIPIENT_LIMITS; empty at install
 }
 
 #[contracttype]
@@ -165,19 +175,24 @@ pub enum DataKey {
   never pays rent for growing storage. Phase 8 testnet measurement: a growing list made
   the first payment cost ~54k stroops vs ~19k in steady state, over the x402 ceiling.
 - All sums use `checked_add`; overflow → `MathOverflow`.
+- **Per-recipient budgets** use the same ring: each `RecipientSpend` carries its own
+  `SLOTS`-long ring over the mandate's period. Payments never change a ring's length, so
+  the entry stays constant in size between `set_limits` calls too.
 
 ### Functions
 
 | Function | Auth | Behavior |
 |---|---|---|
 | `install(e, params: MandateParams, context_rule: ContextRule, smart_account: Address)` | `smart_account.require_auth()` | Reject unless `context_rule.context_type` is `CallContract(token)` (`OnlyCallContractAllowed`). Reject if already installed (`AlreadyInstalled`). Validate params (`InvalidParams`): `budget > 0`, `0 < max_per_tx <= budget`, period in range, `recipients.len() <= MAX_RECIPIENTS`. Store `MandateData { token, …, paused: false, buckets: <9 zeroed slots> }`, extend TTL. Emit `MandateInstalled`. |
-| `enforce(e, context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address)` | `smart_account.require_auth()` | Load (`NotInstalled`). `paused` → `Paused`. **I3:** `context_rule.signers` must be non-empty and every signer in it must be in `authenticated_signers`, else `SignerMissing`. `context` must be `Context::Contract` with `contract == token`, `fn_name == "transfer"`, 3 args, else `NotAllowed`. `to = MuxedAddress::try_from_val(args[1])?.address()`, `amount = i128::try_from_val(args[2])?` (decode failure → `NotAllowed`). `amount <= 0` → `NotAllowed`. `amount > max_per_tx` → `PerTxLimitExceeded`. Recipients non-empty and `to ∉ recipients` → `RecipientNotAllowed`. `spent(window) + amount > budget` → `BudgetExceeded`. Add `amount` to the current bucket's slot (overwriting a stale slot) and write. **No event (I7). No TTL extension**, which keeps x402 payments cheap; the keeper extends TTL. |
+| `enforce(e, context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address)` | `smart_account.require_auth()` | Load (`NotInstalled`). `paused` → `Paused`. `valid_until_ledger != 0 && ledger > valid_until_ledger` → `MandateExpired`. **I3:** `context_rule.signers` must be non-empty and every signer in it must be in `authenticated_signers`, else `SignerMissing`. `context` must be `Context::Contract` with `contract == token`, `fn_name == "transfer"`, 3 args, else `NotAllowed`. `to = MuxedAddress::try_from_val(args[1])?.address()`, `amount = i128::try_from_val(args[2])?` (decode failure → `NotAllowed`). `amount <= 0` → `NotAllowed`. `amount > max_per_tx` → `PerTxLimitExceeded`. Recipients non-empty and `to ∉ recipients` → `RecipientNotAllowed`. If `to` has a recipient limit: `spent_to(window) + amount > limit.budget` → `RecipientLimitExceeded`, else record it in `to`'s ring. `spent(window) + amount > budget` → `BudgetExceeded`. Add `amount` to the current bucket's slot (overwriting a stale slot) and write. **No event (I7). No TTL extension**, which keeps x402 payments cheap; the keeper extends TTL. |
 | `uninstall(e, context_rule: ContextRule, smart_account: Address)` | `smart_account.require_auth()` | Remove the entry; no error if missing. Emit `MandateUninstalled`. Called by OZ `remove_context_rule` / `remove_policy` (= **revoke agent**). |
 | `set_paused(e, smart_account: Address, context_rule_id: u32, paused: bool)` | `smart_account.require_auth()` | Set flag, extend TTL. Emit `MandatePaused`. Only the owner can call this (I1). (= **freeze / unfreeze**) |
-| `update_mandate(e, smart_account: Address, context_rule_id: u32, budget: i128, max_per_tx: i128, recipients: Vec<Address>, mandate_hash: BytesN<32>)` | `smart_account.require_auth()` | Same validation as install. Keeps `token`, `period_ledgers`, `paused`, `buckets` (spend so far still counts). Extend TTL. Emit `MandateUpdated`. (= **edit mandate**) |
+| `update_mandate(e, smart_account: Address, context_rule_id: u32, budget: i128, max_per_tx: i128, recipients: Vec<Address>, mandate_hash: BytesN<32>)` | `smart_account.require_auth()` | Same validation as install, and the current recipient limits must still fit the new budget and allowlist (`InvalidParams`). Keeps `token`, `period_ledgers`, `paused`, `buckets` (spend so far still counts), `valid_until_ledger`, `recipient_limits`. Extend TTL. Emit `MandateUpdated`. (= **edit mandate**) |
+| `set_limits(e, smart_account: Address, context_rule_id: u32, valid_until_ledger: u32, recipient_limits: Vec<RecipientLimit>, mandate_hash: BytesN<32>)` | `smart_account.require_auth()` | `valid_until_ledger` must be `NO_EXPIRY` or after the current ledger. `recipient_limits`: at most `MAX_RECIPIENT_LIMITS`, no recipient twice, `0 < budget <= mandate budget`, on the allowlist if there is one (`InvalidParams`). Replaces the list; a recipient that stays keeps its ring (spend so far still counts), a new one gets a zeroed ring. Stores `mandate_hash`. Extend TTL. Emit `MandateLimitsSet`. Only the owner can call this (I1). (= **end date and per-recipient budgets**) |
 | `extend_ttl(e, smart_account: Address, context_rule_id: u32)` | none | Extend the entry's TTL (`TTL_THRESHOLD`, `TTL_EXTEND_TO`). `NotInstalled` if missing. Called by the keeper. |
 | `get_mandate(e, smart_account: Address, context_rule_id: u32) -> MandateData` | none | View. |
-| `remaining_budget(e, smart_account: Address, context_rule_id: u32) -> i128` | none | `budget - spent_in_window` (0 if paused). The agent calls this to decide between paying and proposing. |
+| `remaining_budget(e, smart_account: Address, context_rule_id: u32) -> i128` | none | `budget - spent_in_window` (0 if paused or expired). The agent calls this to decide between paying and proposing. |
+| `remaining_for(e, smart_account: Address, context_rule_id: u32, to: Address) -> i128` | none | What the agent can still pay `to`: `remaining_budget`, capped by `to`'s own remaining budget if it has a limit; 0 if `to` is off a non-empty allowlist. Doesn't apply `max_per_tx`. |
 
 ### Events (`#[contractevent]`; never emitted from `enforce`)
 
@@ -185,6 +200,7 @@ pub enum DataKey {
 |---|---|---|
 | `MandateInstalled` | `smart_account`, `context_rule_id` | `token, budget, period_ledgers, max_per_tx, recipients, mandate_hash` |
 | `MandateUpdated` | `smart_account`, `context_rule_id` | `budget, max_per_tx, recipients, mandate_hash` |
+| `MandateLimitsSet` | `smart_account`, `context_rule_id` | `valid_until_ledger, recipient_limits, mandate_hash` |
 | `MandatePaused` | `smart_account`, `context_rule_id` | `paused` |
 | `MandateUninstalled` | `smart_account`, `context_rule_id` | — |
 
@@ -193,7 +209,7 @@ pub enum DataKey {
 `NotInstalled = 4100, AlreadyInstalled = 4101, OnlyCallContractAllowed = 4102,
 InvalidParams = 4103, Paused = 4104, SignerMissing = 4105, NotAllowed = 4106,
 PerTxLimitExceeded = 4107, RecipientNotAllowed = 4108, BudgetExceeded = 4109,
-MathOverflow = 4110`
+MathOverflow = 4110, MandateExpired = 4111, RecipientLimitExceeded = 4112`
 
 When a policy panics inside `__check_auth`, the caller only sees
 `Error(Auth, InvalidAction)`. The specific code shows up in simulation diagnostics,
