@@ -1,0 +1,68 @@
+name: Deploy to testnet
+
+# Builds the contracts and deploys them to testnet with a Friendbot-funded throwaway key, then
+# uploads the new deployments/testnet.json as an artifact to commit in a pull request.
+# Run it by hand ("only" picks the contracts to redeploy; the rest stay as recorded), or push
+# a deploy/* branch that carries this workflow. Testnet only: no secrets are used.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Contracts to deploy, comma-separated (mandatePolicy, approvals); empty = both
+        type: string
+        default: mandatePolicy
+  push:
+    branches: ['deploy/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-testnet
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Stellar CLI
+        run: cargo install --locked stellar-cli@30.0.1 --no-default-features
+      - name: Build wasm
+        run: stellar contract build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - run: npm ci
+        working-directory: scripts
+      - name: Deploy
+        working-directory: scripts
+        env:
+          FOSAY_DEPLOY_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || 'mandatePolicy' }}
+        run: node deploy.mjs | tee deploy.log
+      - name: Check the deployment
+        working-directory: scripts
+        run: node check-deployment.mjs
+      - name: Summary
+        run: |
+          {
+            echo '## Testnet deployment'
+            echo '```json'
+            cat deployments/testnet.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testnet-deployment
+          path: |
+            deployments/testnet.json
+            scripts/deploy.log
