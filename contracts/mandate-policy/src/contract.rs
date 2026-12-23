@@ -12,7 +12,7 @@ use crate::{
     budget,
     errors::MandateError,
     events, storage,
-    types::{MandateData, MandateParams, RecipientLimit, NO_EXPIRY},
+    types::{MandateData, MandateParams, RecipientLimit},
     validation,
 };
 
@@ -28,14 +28,13 @@ impl Policy for MandatePolicy {
     /// Enforces the mandate for one authorized call (SPEC §4 `enforce`).
     ///
     /// Auth: `smart_account` (the account calls this from `__check_auth`).
-    /// Checks, in order: installed, not paused, not expired, all rule signers
-    /// authenticated (I3), call is a positive `transfer` of the mandate's token, per-tx
-    /// cap, recipient allowlist, the recipient's own rolling budget (if it has one), the
+    /// Checks, in order: installed, not paused, all rule signers authenticated (I3),
+    /// call is a positive `transfer` of the mandate's token, per-tx cap, recipient allowlist, the recipient's own rolling budget (if it has one), the
     /// mandate's rolling budget. Records the spend.
     ///
     /// Emits **no events** (I7) and does **not** extend TTL (SPIKES S4).
     ///
-    /// Errors: `NotInstalled`, `Paused`, `MandateExpired`, `SignerMissing`, `NotAllowed`,
+    /// Errors: `NotInstalled`, `Paused`, `SignerMissing`, `NotAllowed`,
     /// `PerTxLimitExceeded`, `RecipientNotAllowed`, `RecipientLimitExceeded`,
     /// `BudgetExceeded`, `MathOverflow`.
     fn enforce(
@@ -49,9 +48,6 @@ impl Policy for MandatePolicy {
         let mut data = storage::load_or_panic(e, &smart_account, context_rule.id);
         if data.paused {
             panic_with_error!(e, MandateError::Paused)
-        }
-        if is_expired(e, &data) {
-            panic_with_error!(e, MandateError::MandateExpired)
         }
         validation::require_all_signers(e, &context_rule, &authenticated_signers);
         let transfer = validation::decode_transfer(e, &context, &data.token);
@@ -125,7 +121,6 @@ impl Policy for MandatePolicy {
             mandate_hash: install_params.mandate_hash,
             paused: false,
             buckets: budget::empty_ring(e),
-            valid_until_ledger: NO_EXPIRY,
             recipient_limits: Vec::new(e),
         };
         storage::save_and_extend(e, &smart_account, context_rule.id, &data);
@@ -160,9 +155,9 @@ impl MandatePolicy {
 
     /// Changes budget, per-tx cap, allowlist and mandate hash (SPEC §4 `update_mandate`).
     ///
-    /// Keeps `token`, `period_ledgers`, `paused`, the expiry, the recipient limits and
-    /// the spend already recorded in the current window. The new budget and allowlist
-    /// must still fit the recipient limits (change those first with `set_limits`).
+    /// Keeps `token`, `period_ledgers`, `paused`, the recipient limits and the spend
+    /// already recorded in the current window. The new budget and allowlist must still
+    /// fit the recipient limits (change those first with `set_recipient_limits`).
     /// Auth: `smart_account`. Errors: `NotInstalled`, `InvalidParams`.
     /// Events: `MandateUpdated`.
     pub fn update_mandate(
@@ -191,34 +186,40 @@ impl MandatePolicy {
         events::emit_updated(e, &smart_account, context_rule_id, &data);
     }
 
-    /// Sets the mandate's expiry and per-recipient budgets (SPEC §4 `set_limits`).
+    /// Gives recipients their own rolling budget (SPEC §4 `set_recipient_limits`).
     ///
-    /// `valid_until_ledger` is the last ledger on which the agent may pay; 0 removes the
-    /// expiry. After it, `enforce` fails with `MandateExpired` and the agent can only ask
-    /// for approval. Each `RecipientLimit` gives one recipient its own rolling budget over
-    /// the mandate's period, on top of the mandate budget; the full list replaces the
-    /// current one, and spend already recorded for a recipient that stays is kept.
-    /// `mandate_hash` is the hash of the mandate document that now includes these limits.
+    /// Each `RecipientLimit` caps what the agent may pay one recipient in any rolling
+    /// window of the mandate's period, on top of the mandate budget. Over it, `enforce`
+    /// fails with `RecipientLimitExceeded` and the agent asks for approval instead. The
+    /// list replaces the current one; spend already recorded for a recipient that stays
+    /// is kept. `mandate_hash` is the hash of the mandate document that now includes
+    /// these limits.
+    ///
+    /// The agent's end date is not set here: it is the OZ context rule's `valid_until`,
+    /// which the owner sets when adding the agent's rules.
     ///
     /// Auth: `smart_account` (the owner rule, as for `update_mandate`).
-    /// Errors: `NotInstalled`, `InvalidParams`. Events: `MandateLimitsSet`.
-    pub fn set_limits(
+    /// Errors: `NotInstalled`, `InvalidParams`. Events: `RecipientLimitsSet`.
+    pub fn set_recipient_limits(
         e: &Env,
         smart_account: Address,
         context_rule_id: u32,
-        valid_until_ledger: u32,
         recipient_limits: Vec<RecipientLimit>,
         mandate_hash: BytesN<32>,
     ) {
         smart_account.require_auth();
         let mut data = storage::load_or_panic(e, &smart_account, context_rule_id);
-        validation::validate_expiry(e, valid_until_ledger);
         validation::validate_recipient_limits(e, &recipient_limits, data.budget, &data.recipients);
-        data.valid_until_ledger = valid_until_ledger;
         data.recipient_limits = budget::merge_limits(e, &data.recipient_limits, &recipient_limits);
         data.mandate_hash = mandate_hash;
         storage::save_and_extend(e, &smart_account, context_rule_id, &data);
-        events::emit_limits_set(e, &smart_account, context_rule_id, &data, recipient_limits);
+        events::emit_recipient_limits_set(
+            e,
+            &smart_account,
+            context_rule_id,
+            &data,
+            recipient_limits,
+        );
     }
 
     /// Extends the TTL of a mandate entry (SPEC §4 `extend_ttl`). No auth: anyone (the
@@ -236,12 +237,12 @@ impl MandatePolicy {
         storage::load_or_panic(e, &smart_account, context_rule_id)
     }
 
-    /// Budget left in the current rolling window, or 0 while paused or expired
+    /// Budget left in the current rolling window, or 0 while paused
     /// (SPEC §4 `remaining_budget`). The agent calls this to choose between paying and
     /// proposing an approval request. Errors: `NotInstalled`, `MathOverflow`.
     pub fn remaining_budget(e: &Env, smart_account: Address, context_rule_id: u32) -> i128 {
         let data = storage::load_or_panic(e, &smart_account, context_rule_id);
-        if data.paused || is_expired(e, &data) {
+        if data.paused {
             return 0;
         }
         let idx = budget::current_index(e.ledger().sequence(), data.period_ledgers);
@@ -250,7 +251,7 @@ impl MandatePolicy {
 
     /// What the agent can still pay `to` right now (SPEC §4 `remaining_for`): the
     /// mandate's remaining budget, capped by `to`'s own remaining budget if it has one;
-    /// 0 while paused, expired, or if `to` is not on a non-empty allowlist. It does not
+    /// 0 while paused, or if `to` is not on a non-empty allowlist. It does not
     /// apply `max_per_tx`. Errors: `NotInstalled`, `MathOverflow`.
     pub fn remaining_for(
         e: &Env,
@@ -259,10 +260,7 @@ impl MandatePolicy {
         to: Address,
     ) -> i128 {
         let data = storage::load_or_panic(e, &smart_account, context_rule_id);
-        if data.paused
-            || is_expired(e, &data)
-            || (!data.recipients.is_empty() && !data.recipients.contains(&to))
-        {
+        if data.paused || (!data.recipients.is_empty() && !data.recipients.contains(&to)) {
             return 0;
         }
         let idx = budget::current_index(e.ledger().sequence(), data.period_ledgers);
@@ -272,11 +270,6 @@ impl MandatePolicy {
             None => overall,
         }
     }
-}
-
-/// Whether the mandate's expiry ledger has passed.
-fn is_expired(e: &Env, data: &MandateData) -> bool {
-    data.valid_until_ledger != NO_EXPIRY && e.ledger().sequence() > data.valid_until_ledger
 }
 
 /// `budget` minus what the ring recorded in the live window ending at `idx`, at least 0.

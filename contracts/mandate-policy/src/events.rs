@@ -34,16 +34,14 @@ pub struct MandateUpdated {
     pub mandate_hash: BytesN<32>,
 }
 
-/// The owner set the mandate's expiry and per-recipient budgets.
+/// The owner set the mandate's per-recipient budgets.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MandateLimitsSet {
+pub struct RecipientLimitsSet {
     #[topic]
     pub smart_account: Address,
     #[topic]
     pub context_rule_id: u32,
-    /// Last ledger the agent may pay on; 0 means no expiry.
-    pub valid_until_ledger: u32,
     pub recipient_limits: Vec<RecipientLimit>,
     pub mandate_hash: BytesN<32>,
 }
@@ -95,17 +93,16 @@ pub fn emit_updated(e: &Env, smart_account: &Address, context_rule_id: u32, d: &
     .publish(e);
 }
 
-pub fn emit_limits_set(
+pub fn emit_recipient_limits_set(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
     d: &MandateData,
     limits: Vec<RecipientLimit>,
 ) {
-    MandateLimitsSet {
+    RecipientLimitsSet {
         smart_account: smart_account.clone(),
         context_rule_id,
-        valid_until_ledger: d.valid_until_ledger,
         recipient_limits: limits,
         mandate_hash: d.mandate_hash.clone(),
     }

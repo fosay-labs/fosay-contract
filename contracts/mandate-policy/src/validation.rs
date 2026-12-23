@@ -10,20 +10,13 @@ use crate::{
     errors::MandateError,
     types::{
         RecipientLimit, RecipientSpend, MAX_PERIOD_LEDGERS, MAX_RECIPIENTS, MAX_RECIPIENT_LIMITS,
-        MIN_PERIOD_LEDGERS, NO_EXPIRY,
+        MIN_PERIOD_LEDGERS,
     },
 };
 
 /// Validates budget, per-tx cap and recipients (`InvalidParams`).
 pub fn validate_limits(e: &Env, budget: i128, max_per_tx: i128, recipients: &Vec<Address>) {
     if budget <= 0 || max_per_tx <= 0 || max_per_tx > budget || recipients.len() > MAX_RECIPIENTS {
-        panic_with_error!(e, MandateError::InvalidParams)
-    }
-}
-
-/// Validates an expiry: [`NO_EXPIRY`] or a ledger still in the future (`InvalidParams`).
-pub fn validate_expiry(e: &Env, valid_until_ledger: u32) {
-    if valid_until_ledger != NO_EXPIRY && valid_until_ledger <= e.ledger().sequence() {
         panic_with_error!(e, MandateError::InvalidParams)
     }
 }

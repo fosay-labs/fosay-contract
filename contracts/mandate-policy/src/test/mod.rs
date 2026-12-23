@@ -4,4 +4,4 @@ mod enforce;
 mod helpers;
 mod install;
 mod invariants;
-mod limits;
+mod recipient_limits;

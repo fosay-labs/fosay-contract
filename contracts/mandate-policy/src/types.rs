@@ -13,8 +13,6 @@ pub const MAX_PERIOD_LEDGERS: u32 = 535_680;
 /// Maximum number of recipients with their own budget per mandate. Each one carries a
 /// `BUCKETS + 1` ring, so this bounds the entry size a payment reads and writes.
 pub const MAX_RECIPIENT_LIMITS: u32 = 5;
-/// `valid_until_ledger` value meaning "no expiry".
-pub const NO_EXPIRY: u32 = 0;
 
 /// Parameters the owner sets when installing (or updating) a mandate.
 #[contracttype]
@@ -42,7 +40,7 @@ pub struct Bucket {
     pub amount: i128,
 }
 
-/// A recipient with its own rolling budget, set by the owner with `set_limits`.
+/// A recipient with its own rolling budget, set by the owner with `set_recipient_limits`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecipientLimit {
@@ -77,11 +75,8 @@ pub struct MandateData {
     pub paused: bool,
     /// Budget ring: exactly `BUCKETS + 1` slots, fixed at install (constant entry size).
     pub buckets: Vec<Bucket>,
-    /// Last ledger on which the agent may pay; [`NO_EXPIRY`] (0) means no expiry.
-    /// Set with `set_limits`; 0 at install.
-    pub valid_until_ledger: u32,
     /// Recipients with their own rolling budget, at most [`MAX_RECIPIENT_LIMITS`].
-    /// Set with `set_limits`; empty at install.
+    /// Set with `set_recipient_limits`; empty at install.
     pub recipient_limits: Vec<RecipientSpend>,
 }
 

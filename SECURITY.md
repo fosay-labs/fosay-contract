@@ -45,13 +45,13 @@ agent's `:pay` rule (`fosay-mandate-policy`) and a queue for over-limit requests
 
 | # | Invariant (full text: SPEC §2) | Tests |
 |---|---|---|
-| I1 | The agent key only appears in rules scoped to the token and `fosay-approvals`; it can't change rules, unpause or edit its mandate | `mandate-policy::invariants::i1_agent_cannot_administer_its_mandate`, `enforce::agent_rule_cannot_pay_a_different_token`, `limits::only_the_owner_can_set_limits` |
+| I1 | The agent key only appears in rules scoped to the token and `fosay-approvals`; it can't change rules, unpause or edit its mandate | `mandate-policy::invariants::i1_agent_cannot_administer_its_mandate`, `enforce::agent_rule_cannot_pay_a_different_token`, `recipient_limits::only_the_owner_can_set_recipient_limits` |
 | I2 | No FOSAY contract moves funds on its own authority | `approvals::execute::owner_approves_over_limit_request`, `approvals::e2e::full_fosay_flow` |
 | I3 | `enforce` requires a non-empty signer set, all of whom authenticated | `mandate-policy::invariants::i3_agent_rule_without_agent_signature_is_rejected` |
 | I4 | No admin, no upgrade, no owner-settable config | No admin or upgrade entry points exist (review `contract.rs` of each crate) |
 | I5 | The agent's secret key never reaches FOSAY servers | Off-chain; enforced in `fosay-app` (only the public key is registered) |
 | I6 | An owner approval is bound to `execute(id)` and can't be replayed as a bare transfer | `approvals::execute::i6_owner_auth_is_rooted_at_execute`, `i6_approvals_are_not_interchangeable_with_bare_transfers` |
-| I7 | `enforce` emits no events (x402 compatibility) | `mandate-policy::invariants::i7_agent_payment_emits_only_the_transfer_event`, `limits::set_limits_emits_one_event_and_payments_still_emit_none_from_the_policy` |
+| I7 | `enforce` emits no events (x402 compatibility) | `mandate-policy::invariants::i7_agent_payment_emits_only_the_transfer_event`, `recipient_limits::set_recipient_limits_emits_one_event_and_payments_still_emit_none_from_the_policy` |
 
 ### Threats → controls
 
