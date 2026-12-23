@@ -10,6 +10,9 @@ pub const MAX_RECIPIENTS: u32 = 20;
 pub const MIN_PERIOD_LEDGERS: u32 = BUCKETS;
 /// Longest allowed budget period: 31 days of ledgers.
 pub const MAX_PERIOD_LEDGERS: u32 = 535_680;
+/// Maximum number of recipients with their own budget per mandate. Each one carries a
+/// `BUCKETS + 1` ring, so this bounds the entry size a payment reads and writes.
+pub const MAX_RECIPIENT_LIMITS: u32 = 5;
 
 /// Parameters the owner sets when installing (or updating) a mandate.
 #[contracttype]
@@ -37,6 +40,26 @@ pub struct Bucket {
     pub amount: i128,
 }
 
+/// A recipient with its own rolling budget, set by the owner with `set_recipient_limits`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientLimit {
+    /// The recipient (`G…` or `C…`).
+    pub to: Address,
+    /// Maximum total paid to `to` in any rolling window of the mandate's period.
+    pub budget: i128,
+}
+
+/// A recipient limit and what has been paid to that recipient in the live window.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientSpend {
+    pub to: Address,
+    pub budget: i128,
+    /// Same ring layout as [`MandateData::buckets`]: exactly `BUCKETS + 1` slots.
+    pub buckets: Vec<Bucket>,
+}
+
 /// Stored mandate for one `(smart_account, context_rule_id)`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -52,6 +75,9 @@ pub struct MandateData {
     pub paused: bool,
     /// Budget ring: exactly `BUCKETS + 1` slots, fixed at install (constant entry size).
     pub buckets: Vec<Bucket>,
+    /// Recipients with their own rolling budget, at most [`MAX_RECIPIENT_LIMITS`].
+    /// Set with `set_recipient_limits`; empty at install.
+    pub recipient_limits: Vec<RecipientSpend>,
 }
 
 /// Storage keys.

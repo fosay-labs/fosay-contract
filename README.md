@@ -38,13 +38,14 @@ agent pays 1 USDC ─▶ account.__check_auth ─▶ rule agt:pay ─▶ mandate
                                                                ├─ transfer on USDC?  → NotAllowed
                                                                ├─ ≤ max per tx?      → PerTxLimitExceeded
                                                                ├─ recipient allowed? → RecipientNotAllowed
+                                                               ├─ within recipient's own budget? → RecipientLimitExceeded
                                                                └─ window + amount ≤ budget? → BudgetExceeded
 agent wants 30 USDC ─▶ approvals.propose ─▶ owner's phone ─▶ passkey signs execute(id) ─▶ transfer
 ```
 
 | Contract | Testnet ID | Entry points |
 |---|---|---|
-| [`fosay-mandate-policy`](contracts/mandate-policy) | [`CABMDEJE…WWQ5`](https://stellar.expert/explorer/testnet/contract/CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5) | `install`, `enforce`, `uninstall` (called by the account), `set_paused`, `update_mandate`, `extend_ttl`, `get_mandate`, `remaining_budget` |
+| [`fosay-mandate-policy`](contracts/mandate-policy) | [`CABMDEJE…WWQ5`](https://stellar.expert/explorer/testnet/contract/CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5) | `install`, `enforce`, `uninstall` (called by the account), `set_paused`, `update_mandate`, `extend_ttl`, `get_mandate`, `remaining_budget`. Next release, not yet on testnet: `set_recipient_limits`, `remaining_for` |
 | [`fosay-approvals`](contracts/approvals) | [`CAZDF7XQ…XJCIU`](https://stellar.expert/explorer/testnet/contract/CAZDF7XQSKLZK5JG4FPCG6ZSGK3C4ZGNBKHU3VYDPQSZWLX2HPRXJCIU) | `__constructor` (fixed config, set once), `propose`, `execute`, `cancel`, `expire`, `get_intent`, `pending_count` |
 
 Budgets in more than one asset need no extra contract: the owner adds one more `:pay` rule

@@ -2,7 +2,7 @@
 
 use soroban_sdk::{contractevent, Address, BytesN, Env, Vec};
 
-use crate::types::MandateData;
+use crate::types::{MandateData, RecipientLimit};
 
 /// A mandate was installed on an agent rule.
 #[contractevent]
@@ -31,6 +31,18 @@ pub struct MandateUpdated {
     pub budget: i128,
     pub max_per_tx: i128,
     pub recipients: Vec<Address>,
+    pub mandate_hash: BytesN<32>,
+}
+
+/// The owner set the mandate's per-recipient budgets.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientLimitsSet {
+    #[topic]
+    pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
+    pub recipient_limits: Vec<RecipientLimit>,
     pub mandate_hash: BytesN<32>,
 }
 
@@ -76,6 +88,22 @@ pub fn emit_updated(e: &Env, smart_account: &Address, context_rule_id: u32, d: &
         budget: d.budget,
         max_per_tx: d.max_per_tx,
         recipients: d.recipients.clone(),
+        mandate_hash: d.mandate_hash.clone(),
+    }
+    .publish(e);
+}
+
+pub fn emit_recipient_limits_set(
+    e: &Env,
+    smart_account: &Address,
+    context_rule_id: u32,
+    d: &MandateData,
+    limits: Vec<RecipientLimit>,
+) {
+    RecipientLimitsSet {
+        smart_account: smart_account.clone(),
+        context_rule_id,
+        recipient_limits: limits,
         mandate_hash: d.mandate_hash.clone(),
     }
     .publish(e);
