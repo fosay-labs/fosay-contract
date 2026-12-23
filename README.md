@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/fosay-labs/fosay-contract/actions/workflows/ci.yml/badge.svg)](https://github.com/fosay-labs/fosay-contract/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar%20testnet-7d00ff)](https://stellar.expert/explorer/testnet/contract/CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5)
+[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar%20testnet-7d00ff)](https://stellar.expert/explorer/testnet/contract/CB7D533QIWR2NEJ4OPZWDK4ZDNT5EI5EZ2MYCZVW2Y3ZA4PSBWCBOWTR)
 [![soroban-sdk 28](https://img.shields.io/badge/soroban--sdk-28.0.0-black)](https://crates.io/crates/soroban-sdk)
 [![Good first issues](https://img.shields.io/github/issues/fosay-labs/fosay-contract/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/fosay-labs/fosay-contract/labels/good%20first%20issue)
 
@@ -45,7 +45,7 @@ agent wants 30 USDC ─▶ approvals.propose ─▶ owner's phone ─▶ passkey
 
 | Contract | Testnet ID | Entry points |
 |---|---|---|
-| [`fosay-mandate-policy`](contracts/mandate-policy) | [`CABMDEJE…WWQ5`](https://stellar.expert/explorer/testnet/contract/CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5) | `install`, `enforce`, `uninstall` (called by the account), `set_paused`, `update_mandate`, `extend_ttl`, `get_mandate`, `remaining_budget`. Next release, not yet on testnet: `set_recipient_limits`, `remaining_for` |
+| [`fosay-mandate-policy`](contracts/mandate-policy) | [`CB7D533Q…OWTR`](https://stellar.expert/explorer/testnet/contract/CB7D533QIWR2NEJ4OPZWDK4ZDNT5EI5EZ2MYCZVW2Y3ZA4PSBWCBOWTR) | `install`, `enforce`, `uninstall` (called by the account), `set_paused`, `update_mandate`, `extend_ttl`, `get_mandate`, `remaining_budget`, `set_recipient_limits`, `remaining_for` |
 | [`fosay-approvals`](contracts/approvals) | [`CAZDF7XQ…XJCIU`](https://stellar.expert/explorer/testnet/contract/CAZDF7XQSKLZK5JG4FPCG6ZSGK3C4ZGNBKHU3VYDPQSZWLX2HPRXJCIU) | `__constructor` (fixed config, set once), `propose`, `execute`, `cancel`, `expire`, `get_intent`, `pending_count` |
 
 Budgets in more than one asset need no extra contract: the owner adds one more `:pay` rule

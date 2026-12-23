@@ -15,7 +15,10 @@ contract version is a new deployment with new IDs.
   over a recipient's budget fails with `RecipientLimitExceeded` (4111), so the agent asks
   for approval instead. New view `remaining_for(account, rule, to)`. Additive: `install`,
   `MandateParams` and `update_mandate` keep their signatures, so the current app works
-  with a new deployment unchanged. Not deployed to testnet yet.
+  with a new deployment unchanged. Deployed to testnet on 2026-12-23 as
+  `CB7D533QIWR2NEJ4OPZWDK4ZDNT5EI5EZ2MYCZVW2Y3ZA4PSBWCBOWTR`.
+- **Deploy to testnet** workflow, and `FOSAY_DEPLOY_ONLY` in `scripts/deploy.mjs` to redeploy
+  one contract and keep the others as recorded.
 - `scripts/check-deployment.mjs` and the daily `Deployment check` workflow: confirm the
   recorded testnet contracts are live, run the recorded wasm, and have TTL left, along with
   the canonical OZ verifiers and account code. Read-only, with offline unit tests.

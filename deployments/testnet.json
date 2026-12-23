@@ -2,16 +2,16 @@
   "network": "testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "networkPassphrase": "Test SDF Network ; September 2015",
-  "deployedAt": "2026-11-09T16:33:35.805Z",
-  "sourceCommit": "d0bb63f",
-  "deployer": "GDVL7NKT57BXD5HET2UYAPOQRRWP3Z7ZXREI7JPQT5LFWWJPO75E7EKF",
+  "deployedAt": "2026-12-23T22:25:55.000Z",
+  "sourceCommit": "41ef4fe",
+  "deployer": "GB46P5ZFDKB4L2HVY2TLGJRIBAZDLBKTWOA4AY2HQXOAFUHMDNMRXYAE",
   "contracts": {
     "mandatePolicy": {
       "crate": "fosay-mandate-policy",
-      "id": "CABMDEJEXOIBR4F6TDIYQ7CA5GFENXAYDRA4WH7V4QR7PAMTFIEQWWQ5",
-      "wasmHash": "46336ed2e9d1f05b82b7331309fd5c6123727f70d20120a14e5898a1ba39cd70",
-      "uploadTx": "c6f8eb6fe9e59ec314391600882fe07006787e471bb638eae5fc50ceed6d5b8c",
-      "deployTx": "f9182840c5138a77b6eba56ec690fa000b456d11263ad539acf749dfab5b4871"
+      "id": "CB7D533QIWR2NEJ4OPZWDK4ZDNT5EI5EZ2MYCZVW2Y3ZA4PSBWCBOWTR",
+      "wasmHash": "7b57f4d5dd4a3ee3b1819bb5902049d4fcce2572475bf9405d05f919bed6da91",
+      "uploadTx": "8366b0b52d1ab4b96b13e1375542a957c20d6a894d60fe491c0b72625f17f352",
+      "deployTx": "608d8334f59a3d157834eead5778ef92245e4dd9e9f9690dfa8d2ddf63dfd12b"
     },
     "approvals": {
       "crate": "fosay-approvals",
