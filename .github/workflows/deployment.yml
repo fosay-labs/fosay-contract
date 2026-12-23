@@ -1,0 +1,50 @@
+name: Deployment check
+
+# Confirms that the contracts in deployments/testnet.json are still live on testnet, still
+# run the recorded wasm, and have TTL left (instance and code), along with the canonical OZ
+# verifiers and account code FOSAY depends on. Read-only: no keys, nothing is submitted.
+# Runs daily, after network protocol upgrades show up, and when the record or script change.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'deployments/**'
+      - 'scripts/check-deployment*.mjs'
+      - 'scripts/package*.json'
+      - '.github/workflows/deployment.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deployments/**'
+      - 'scripts/check-deployment*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: testnet deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - run: npm ci
+      - name: Unit tests (offline)
+        run: node --test
+      - name: Check testnet
+        run: node check-deployment.mjs

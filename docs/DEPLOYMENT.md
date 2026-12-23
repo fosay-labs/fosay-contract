@@ -51,6 +51,23 @@ stellar contract deploy --wasm-hash <hash> --source deployer --network testnet -
   --max_pending_per_account 20 --max_ttl_ledgers 120960
 ```
 
+## Deployment check
+
+```bash
+cd scripts && npm install && node check-deployment.mjs
+```
+
+Read-only (no key, nothing submitted). For every contract in `deployments/testnet.json` it
+checks that the instance exists, that it runs the recorded wasm hash, and that the instance
+and its code have TTL left. It checks the canonical OZ verifiers and the OZ account code
+the same way, and prints the network's current protocol version. TTL under 30 days is a
+warning (the `fosay-app` keeper renews entries it sees under 30 days); under 7 days, a
+missing entry, or a different wasm hash fails the check. `--json` prints the report as
+JSON; `STELLAR_RPC_URL` overrides the RPC.
+
+The `Deployment check` workflow runs it daily, on demand, and when the record or script
+changes, and writes the table to the run summary. `node --test` runs its offline unit tests.
+
 ## Smoke test
 
 ```bash

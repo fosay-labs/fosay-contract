@@ -6,6 +6,11 @@ contract version is a new deployment with new IDs.
 
 ## [Unreleased]
 
+### Added
+- `scripts/check-deployment.mjs` and the daily `Deployment check` workflow: confirm the
+  recorded testnet contracts are live, run the recorded wasm, and have TTL left, along with
+  the canonical OZ verifiers and account code. Read-only, with offline unit tests.
+
 ## [0.1.0-testnet] - 2026-11-09
 
 First testnet release.
